@@ -52,5 +52,19 @@ jobs:
       - name: Build JAR
         run: |
           cd "$PROJECT_DIR"
-          if ! gradle --no-daemon --console=plain clean build > build.log 2>&1; then
-            grep -n -A 2 "error:" build.log | head -n 
+          gradle --no-daemon --console=plain clean build
+
+      - name: Collect JAR files
+        run: |
+          set -e
+          mkdir -p release
+          find "$PROJECT_DIR/build/libs" -maxdepth 1 -type f -name '*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' -exec cp {} release/ \;
+          ls -lh release/
+
+      - name: Upload compiled JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: TACZYIGF-Compiled-Jar
+          path: release/*.jar
+          if-no-files-found: error
+          retention-days: 30
