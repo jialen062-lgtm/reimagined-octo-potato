@@ -6,13 +6,6 @@ on:
     branches:
       - main
       - master
-    paths:
-      - 'src/**'
-      - 'build.gradle'
-      - 'gradle.properties'
-      - 'settings.gradle'
-      - 'TACZYIGF-*.zip'
-      - '.github/workflows/build.yml'
   pull_request:
     branches:
       - main
@@ -41,4 +34,40 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name:
+      - name: Locate or extract source
+        run: |
+          set -e
+          ZIP_FILE="$(ls -1t TACZYIGF-*.zip 2>/dev/null | head -n 1 || true)"
+          if [ -n "$ZIP_FILE" ] && [ -f "$ZIP_FILE" ]; then
+            rm -rf extracted-source
+            mkdir -p extracted-source
+            unzip -oq "$ZIP_FILE" -d extracted-source
+            PROJECT_DIR="extracted-source"
+          else
+            BUILD_FILE="$(find . -type f -name build.gradle -not -path './.git/*' | head -n 1)"
+            PROJECT_DIR="$(dirname "$BUILD_FILE")"
+          fi
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Build JAR
+        run: |
+          cd "$PROJECT_DIR"
+          if ! gradle --no-daemon --console=plain clean build > build.log 2>&1; then
+            grep -n -A 2 "error:" build.log | head -n 60
+            exit 1
+          fi
+
+      - name: Collect JAR files
+        run: |
+          set -e
+          mkdir -p release
+          find "$PROJECT_DIR/build/libs" -maxdepth 1 -type f -name '*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' -exec cp {} release/ \;
+          ls -lh release/
+
+      - name: Upload compiled JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: TACZYIGF-Compiled-Jar
+          path: release/*.jar
+          if-no-files-found: error
+          retention-days: 30
