@@ -46,7 +46,6 @@ jobs:
         run: |
           set -euo pipefail
 
-          # 优先自动识别仓库根目录最新的 TACZYIGF-*.zip，否则直接使用已解压源码
           ZIP_FILE="$(ls -1t TACZYIGF-*.zip 2>/dev/null | head -n 1 || true)"
 
           if [ -n "$ZIP_FILE" ] && [ -f "$ZIP_FILE" ]; then
@@ -72,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          gradle --no-daemon clean build --stacktrace
+          gradle --no-daemon --console=plain clean build
 
       - name: Collect JAR files
         shell: bash
