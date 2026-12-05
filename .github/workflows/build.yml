@@ -1,0 +1,113 @@
+name: Build TACZYIGF Mod
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - 'src/**'
+      - 'build.gradle'
+      - 'gradle.properties'
+      - 'settings.gradle'
+      - 'TACZYIGF-*.zip'
+      - '.github/workflows/build.yml'
+  pull_request:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Compile TACZYIGF (Forge 1.20.1)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.8
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+
+      - name: Locate or extract source
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # 优先自动识别仓库根目录最新的 TACZYIGF-*.zip，否则直接使用已解压源码
+          ZIP_FILE="$(ls -1t TACZYIGF-*.zip 2>/dev/null | head -n 1 || true)"
+
+          if [ -n "$ZIP_FILE" ] && [ -f "$ZIP_FILE" ]; then
+            echo "Extracting $ZIP_FILE ..."
+            rm -rf extracted-source
+            mkdir -p extracted-source
+            unzip -oq "$ZIP_FILE" -d extracted-source
+            PROJECT_DIR="extracted-source"
+          else
+            BUILD_FILE="$(find . -type f \( -name build.gradle -o -name build.gradle.kts \) -not -path './.git/*' | head -n 1)"
+            if [ -z "$BUILD_FILE" ]; then
+              echo "::error::未找到 build.gradle 或 TACZYIGF-*.zip"
+              exit 1
+            fi
+            PROJECT_DIR="$(dirname "$BUILD_FILE")"
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Using project directory: $PROJECT_DIR"
+
+      - name: Build JAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          gradle --no-daemon clean build --stacktrace
+
+      - name: Collect JAR files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          find "$PROJECT_DIR/build/libs" \
+            -maxdepth 1 \
+            -type f \
+            -name '*.jar' \
+            ! -name '*-sources.jar' \
+            ! -name '*-javadoc.jar' \
+            -exec cp {} release/ \;
+
+          if [ -z "$(find release -name '*.jar' -print -quit)" ]; then
+            echo "::error::未生成 JAR 文件"
+            exit 1
+          fi
+          ls -lh release/
+
+      - name: Upload compiled JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: TACZYIGF-Compiled-Jar
+          path: release/*.jar
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TACZYIGF-Build-Reports
+          path: |
+            ${{ env.PROJECT_DIR }}/build/reports/**
+            ${{ env.PROJECT_DIR }}/build/logs/**
+          if-no-files-found: ignore
+          retention-days: 30
